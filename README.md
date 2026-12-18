@@ -1,72 +1,57 @@
-<div align="center">
-
 # ggml-sr
 
-**A ggml fork tuned for [SR.cpp](https://github.com/jonathanbola14/SR.cpp) image upscaling.**
+> **SR.cpp fork.** This is [Jonathan](https://github.com/jonathanbola14)'s fork of
+> [ggml](https://github.com/ggml-org/ggml) used by
+> [SR.cpp](https://github.com/jonathanbola14/SR.cpp). `master` mirrors upstream; the
+> default **`sr.cpp`** branch carries the SR.cpp customizations (PRELU/AFFINE/MISH ops
+> and Vulkan conv kernels) on a pinned upstream base and is consumed by SR.cpp as a
+> submodule. Update procedure:
+> [`docs/guides/ggml-fork.md`](https://github.com/jonathanbola14/SR.cpp/blob/main/docs/guides/ggml-fork.md).
 
-[![Upstream](https://img.shields.io/badge/upstream-ggml--org%2Fggml-blue)](https://github.com/ggml-org/ggml)
-[![Consumer](https://img.shields.io/badge/consumer-SR.cpp-green)](https://github.com/jonathanbola14/SR.cpp)
-[![License](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
+<div align="center">
+
+<img src="https://raw.githubusercontent.com/ggml-org/media/refs/heads/master/logo/ggml-logo.jpg" width="256" height="256" alt="ggml logo" />
+
+<b>Tensor library for machine learning</b>
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://opensource.org/licenses/MIT)
+[![Release](https://img.shields.io/github/v/release/ggml-org/ggml?filter=v*)](https://github.com/ggml-org/ggml/releases)
+[![CI](https://github.com/ggml-org/ggml/actions/workflows/build-cpu.yml/badge.svg)](https://github.com/ggml-org/ggml/actions/workflows/build-cpu.yml)
 
 </div>
 
-## What is this?
+## Quick start
 
-`ggml-sr` is [Jonathan](https://github.com/jonathanbola14)'s fork of
-[ggml](https://github.com/ggml-org/ggml), the tensor library behind
-[SR.cpp](https://github.com/jonathanbola14/SR.cpp). The SR-specific ops and Vulkan
-kernels live here so `SR.cpp` can consume ggml as a submodule without giving up
-upstream updates.
-
-## Branch model
-
-| Branch | Role |
-|---|---|
-| **`sr.cpp`** (default) | SR.cpp customizations on a pinned upstream base |
-| `master` | Clean mirror of `ggml-org/ggml`; never rewritten |
-
-The current base is `da8e2a54` (upstream ggml 0.27.0).
-
-## SR.cpp customizations
-
-- **Custom ops** — `GGML_OP_PRELU`, `GGML_OP_AFFINE` and `GGML_UNARY_OP_MISH`,
-  with CPU forwards, MISH backward and Vulkan dispatches.
-- **Vulkan kernels** — depthwise vec4 conv (`conv2d_dw4`), direct conv2d
-  (opt-in with `GGML_VK_CONV2D_DIRECT=1`) and broadcast-bias epilogues for
-  `mul_mm` and `conv2d_mm`.
-- **CMake portability** — `PROJECT_SOURCE_DIR` instead of `CMAKE_SOURCE_DIR`,
-  so the tree configures both standalone and embedded in a parent project.
-
-## Using it
-
-As a submodule of SR.cpp:
+Build from source:
 
 ```bash
-git clone --recurse-submodules https://github.com/jonathanbola14/SR.cpp.git
+git clone https://github.com/ggml-org/ggml
+cd ggml
+
+mkdir build && cd build
+cmake ..
+cmake --build . --config Release -j 8
 ```
 
-Standalone:
+For a minimal, fully commented example (matrix multiplication), see [examples/simple](examples/simple).
 
-```bash
-cmake -S . -B build
-cmake --build build -j"$(nproc)"
-```
+## Description
 
-## Updating from upstream
+The main goal of `ggml` is to be a simple, portable, and efficient tensor library for machine learning with minimal setup.
 
-```bash
-git fetch upstream
-git switch sr.cpp
-git rebase <upstream-commit>
-# resolve conflicts, keeping the SR.cpp customizations
-# validate against SR.cpp before pushing
-git push origin sr.cpp
-```
+- Plain C/C++ implementation without any dependencies
+- Cross-platform - x86, ARM, RISC-V, LoongArch, PowerPC, s390x, and WebAssembly
+- SIMD-optimized kernels for x86, ARM, and RISC-V
+- Broad backend support - CPU, GPU, NPU, and browser
+- 2- to 8-bit integer quantization, plus MXFP4 and NVFP4 microscaling formats
+- Zero memory allocations during runtime
 
-Then bump the submodule pointer in SR.cpp. The full procedure lives in
-[`docs/guides/ggml-fork.md`](https://github.com/jonathanbola14/SR.cpp/blob/main/docs/guides/ggml-fork.md).
+## Documentation
 
-## License
+- [The GGUF file format](docs/gguf.md)
+- [Introduction to ggml](https://huggingface.co/blog/introduction-to-ggml)
+- [GGML tips & tricks](https://github.com/ggml-org/llama.cpp/wiki/GGML-Tips-&-Tricks)
 
-MIT, same as upstream ggml. See [`LICENSE`](LICENSE) and the upstream project for the
-original copyright notices.
+## Contributing
+
+- For changes to the core `ggml` library (including to the CMake build system), please open a PR in [llama.cpp](https://github.com/ggml-org/llama.cpp) - doing so will make your PR more visible, better tested, and more likely to be reviewed
