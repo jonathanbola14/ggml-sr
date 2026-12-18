@@ -121,6 +121,9 @@ layout (binding = 0) readonly buffer BUF_Q5_K_P32   { block_q5_K_packed32 data[]
 layout (binding = 1) readonly buffer B {B_TYPE data_b[];};
 layout (binding = 1) readonly buffer B_SCALAR {B_TYPE_SCALAR data_b_scalar[];};
 layout (binding = 2) writeonly buffer D {D_TYPE data_d[];};
+#if defined(BIAS_EPILOGUE) && !defined(MUL_MAT_ID)
+layout (binding = 3) readonly buffer BIAS {float bias_data[];};
+#endif
 
 #ifdef MUL_MAT_ID
 layout (binding = 3) readonly buffer IDS {int data_ids[];};
@@ -520,10 +523,18 @@ void main() {
                     }
 #else
                     if (dr_warp + 2 * cr < p.M && dc_warp + cc < p.N) {
+#if defined(BIAS_EPILOGUE)
+                        data_d[offsets + (dc_warp + cc) * p.stride_d + dr_warp + 2 * cr] = D_TYPE(sums[sums_idx].x + bias_data[dr_warp + 2 * cr]);
+#else
                         data_d[offsets + (dc_warp + cc) * p.stride_d + dr_warp + 2 * cr] = D_TYPE(sums[sums_idx].x);
+#endif
                     }
                     if (dr_warp + 2 * cr + 1 < p.M && dc_warp + cc < p.N) {
+#if defined(BIAS_EPILOGUE)
+                        data_d[offsets + (dc_warp + cc) * p.stride_d + dr_warp + 2 * cr + 1] = D_TYPE(sums[sums_idx].y + bias_data[dr_warp + 2 * cr + 1]);
+#else
                         data_d[offsets + (dc_warp + cc) * p.stride_d + dr_warp + 2 * cr + 1] = D_TYPE(sums[sums_idx].y);
+#endif
                     }
 #endif // MUL_MAT_ID
                 }

@@ -2772,6 +2772,136 @@ static void ggml_compute_forward_silu(
             }
     }
 }
+static void ggml_compute_forward_mish_f32(
+        const ggml_compute_params * params,
+        ggml_tensor * dst) {
+
+    const ggml_tensor * src0 = dst->src[0];
+
+    assert(ggml_is_contiguous_rows(src0));
+    assert(ggml_are_same_shape(src0, dst));
+
+    GGML_TENSOR_LOCALS(int64_t, ne0, src0, ne)
+    GGML_TENSOR_LOCALS(size_t,  nb0, src0, nb)
+    GGML_TENSOR_LOCALS(int64_t, ne,  dst,  ne)
+    GGML_TENSOR_LOCALS(size_t,  nb,  dst,  nb)
+
+    const int ith = params->ith;
+    const int nth = params->nth;
+
+    const int nc = src0->ne[0];
+    const int nr = ggml_nrows(src0);
+
+    const int dr = (nr + nth - 1) / nth;
+    const int ir0 = dr * ith;
+    const int ir1 = MIN(ir0 + dr, nr);
+
+    for (int ir = ir0; ir < ir1; ++ir) {
+        const int i3 = ir / (ne02 * ne01);
+        const int i2 = (ir - i3 * ne02 * ne01) / ne01;
+        const int i1 = (ir - i3 * ne02 * ne01 - i2 * ne01);
+
+        const float * x = (const float *) ((const char *) src0->data + i3 * nb03 + i2 * nb02 + i1 * nb01);
+        float * y = (float *) ((char *) dst->data + i3 * nb3 + i2 * nb2 + i1 * nb1);
+
+        for (int k = 0; k < nc; k++) {
+            const float v = x[k];
+            const float sp = v > 20.0f ? v : logf(1.0f + expf(v));
+            y[k] = v * tanhf(sp);
+        }
+    }
+}
+
+static void ggml_compute_forward_mish(
+        const ggml_compute_params * params,
+        ggml_tensor * dst) {
+
+    const ggml_tensor * src0 = dst->src[0];
+
+    switch (src0->type) {
+        case GGML_TYPE_F32:
+            {
+                ggml_compute_forward_mish_f32(params, dst);
+            } break;
+        default:
+            {
+                GGML_ABORT("fatal error");
+            }
+    }
+}
+
+static void ggml_compute_forward_affine_f32(
+        const ggml_compute_params * params,
+        ggml_tensor * dst) {
+
+    const ggml_tensor * src0 = dst->src[0];
+    const ggml_tensor * b    = dst->src[1];
+    const ggml_tensor * c    = dst->src[2];
+
+    assert(ggml_are_same_shape(src0, dst));
+    assert(src0->nb[0] == sizeof(float));
+    assert(dst->nb[0]  == sizeof(float));
+
+    const int64_t ne0 = src0->ne[0];
+    const int64_t ne1 = src0->ne[1];
+    const int64_t ne2 = src0->ne[2];
+    const int64_t ne3 = src0->ne[3];
+
+    const int64_t rows_total = ne1 * ne2 * ne3;
+    const int64_t rows_per_thread = (rows_total + params->nth - 1) / params->nth;
+    const int64_t row_begin = (int64_t) params->ith * rows_per_thread;
+    const int64_t row_end = std::min<int64_t>(rows_total, row_begin + rows_per_thread);
+
+    for (int64_t row = row_begin; row < row_end; row++) {
+        const int64_t i1 = row % ne1;
+        const int64_t i2 = (row / ne1) % ne2;
+        const int64_t i3 = row / (ne1 * ne2);
+
+        const int64_t b_base = (i1 % b->ne[1]) * (int64_t)b->nb[1] + (i2 % b->ne[2]) * (int64_t)b->nb[2] +
+                               (i3 % b->ne[3]) * (int64_t)b->nb[3];
+        const int64_t c_base = (i1 % c->ne[1]) * (int64_t)c->nb[1] + (i2 % c->ne[2]) * (int64_t)c->nb[2] +
+                               (i3 % c->ne[3]) * (int64_t)c->nb[3];
+
+        const float * src_row = (const float *) ((const char *) src0->data + i1 * src0->nb[1] + i2 * src0->nb[2] + i3 * src0->nb[3]);
+        float * dst_row = (float *) ((char *) dst->data + i1 * dst->nb[1] + i2 * dst->nb[2] + i3 * dst->nb[3]);
+
+        if (b->ne[0] == 1 && c->ne[0] == 1) {
+            const float bv = *(const float *) ((const char *) b->data + b_base);
+            const float cv = *(const float *) ((const char *) c->data + c_base);
+            for (int64_t i0 = 0; i0 < ne0; i0++) {
+                dst_row[i0] = src_row[i0] * bv + cv;
+            }
+        } else {
+            const float cv_fixed = c->ne[0] == 1 ? *(const float *) ((const char *) c->data + c_base) : 0.0f;
+            for (int64_t i0 = 0; i0 < ne0; i0++) {
+                const float bv = b->ne[0] == 1 ? *(const float *) ((const char *) b->data + b_base)
+                                               : *(const float *) ((const char *) b->data + b_base + (i0 % b->ne[0]) * (int64_t)b->nb[0]);
+                const float cv = c->ne[0] == 1 ? cv_fixed
+                                               : *(const float *) ((const char *) c->data + c_base + (i0 % c->ne[0]) * (int64_t)c->nb[0]);
+                dst_row[i0] = src_row[i0] * bv + cv;
+            }
+        }
+    }
+}
+
+void ggml_compute_forward_affine(
+        const ggml_compute_params * params,
+        ggml_tensor * dst) {
+
+    const ggml_tensor * src0 = dst->src[0];
+
+    switch (src0->type) {
+        case GGML_TYPE_F32:
+            {
+                ggml_compute_forward_affine_f32(params, dst);
+            } break;
+        default:
+            {
+                GGML_ABORT("fatal error");
+            }
+    }
+}
+
 // ggml_compute_forward_leaky_relu
 
 static void ggml_compute_forward_leaky_relu_f32(
@@ -2848,6 +2978,68 @@ void ggml_compute_forward_leaky_relu(
         case GGML_TYPE_F16:
             {
                 ggml_compute_forward_leaky_relu_f16(params, dst);
+            } break;
+        default:
+            {
+                GGML_ABORT("fatal error");
+            }
+    }
+}
+
+// ggml_compute_forward_prelu
+
+static void ggml_compute_forward_prelu_f32(
+        const ggml_compute_params * params,
+        ggml_tensor * dst) {
+
+    const ggml_tensor * src0  = dst->src[0];
+    const ggml_tensor * bias  = dst->src[1];
+    const ggml_tensor * slope = dst->src[2];
+
+    assert(ggml_are_same_shape(src0, dst));
+    assert(src0->nb[0] == sizeof(float));
+    assert(dst->nb[0]  == sizeof(float));
+
+    const int64_t ne0 = src0->ne[0];
+    const int64_t ne1 = src0->ne[1];
+    const int64_t ne2 = src0->ne[2];
+    const int64_t ne3 = src0->ne[3];
+
+    const int64_t rows_total = ne1 * ne2 * ne3;
+    const int64_t rows_per_thread = (rows_total + params->nth - 1) / params->nth;
+    const int64_t row_begin = (int64_t) params->ith * rows_per_thread;
+    const int64_t row_end = std::min<int64_t>(rows_total, row_begin + rows_per_thread);
+
+    for (int64_t row = row_begin; row < row_end; row++) {
+        const int64_t i1 = row % ne1;
+        const int64_t i2 = (row / ne1) % ne2;
+        const int64_t i3 = row / (ne1 * ne2);
+
+        const int64_t bi2 = bias->ne[2]  == 1 ? 0 : i2;
+        const int64_t si2 = slope->ne[2] == 1 ? 0 : i2;
+        const float b = *(const float *) ((const char *) bias->data  + bi2 * bias->nb[2]);
+        const float s = *(const float *) ((const char *) slope->data + si2 * slope->nb[2]);
+
+        const float * src_row = (const float *) ((const char *) src0->data + i1 * src0->nb[1] + i2 * src0->nb[2] + i3 * src0->nb[3]);
+        float * dst_row = (float *) ((char *) dst->data + i1 * dst->nb[1] + i2 * dst->nb[2] + i3 * dst->nb[3]);
+
+        for (int64_t i0 = 0; i0 < ne0; i0++) {
+            const float v = src_row[i0] + b;
+            dst_row[i0] = v > 0.0f ? v : s * v;
+        }
+    }
+}
+
+void ggml_compute_forward_prelu(
+        const ggml_compute_params * params,
+        ggml_tensor * dst) {
+
+    const ggml_tensor * src0 = dst->src[0];
+
+    switch (src0->type) {
+        case GGML_TYPE_F32:
+            {
+                ggml_compute_forward_prelu_f32(params, dst);
             } break;
         default:
             {
@@ -10494,6 +10686,10 @@ void ggml_compute_forward_unary(
         case GGML_UNARY_OP_SILU:
             {
                 ggml_compute_forward_silu(params, dst);
+            } break;
+        case GGML_UNARY_OP_MISH:
+            {
+                ggml_compute_forward_mish(params, dst);
             } break;
         case GGML_UNARY_OP_HARDSWISH:
             {

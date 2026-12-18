@@ -2018,6 +2018,14 @@ static void ggml_compute_forward(struct ggml_compute_params * params, struct ggm
             {
                 ggml_compute_forward_leaky_relu(params, tensor);
             } break;
+        case GGML_OP_PRELU:
+            {
+                ggml_compute_forward_prelu(params, tensor);
+            } break;
+        case GGML_OP_AFFINE:
+            {
+                ggml_compute_forward_affine(params, tensor);
+            } break;
         case GGML_OP_TRI:
             {
                 ggml_compute_forward_tri(params, tensor);
@@ -2297,6 +2305,14 @@ static int ggml_get_n_tasks(struct ggml_tensor * node, int n_threads) {
             {
                 n_tasks = 1;
             } break;
+        case GGML_OP_PRELU:
+            {
+                n_tasks = n_threads;
+            } break;
+        case GGML_OP_AFFINE:
+            {
+                n_tasks = n_threads;
+            } break;
         case GGML_OP_UNARY:
             switch (ggml_get_unary_op(node)) {
                 case GGML_UNARY_OP_ABS:
@@ -2324,6 +2340,7 @@ static int ggml_get_n_tasks(struct ggml_tensor * node, int n_threads) {
                 case GGML_UNARY_OP_GELU_ERF:
                 case GGML_UNARY_OP_GELU_QUICK:
                 case GGML_UNARY_OP_SILU:
+                case GGML_UNARY_OP_MISH:
                 case GGML_UNARY_OP_XIELU:
                     {
                         n_tasks = n_threads;

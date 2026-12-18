@@ -1110,9 +1110,13 @@ static const char * GGML_OP_NAME[GGML_OP_COUNT] = {
     "OPT_STEP_SGD",
 
     "GLU",
+
+    "PRELU",
+
+    "AFFINE",
 };
 
-static_assert(GGML_OP_COUNT == 101, "GGML_OP_COUNT != 101");
+static_assert(GGML_OP_COUNT == 103, "GGML_OP_COUNT != 103");
 
 static const char * GGML_OP_SYMBOL[GGML_OP_COUNT] = {
     "none",
@@ -1225,9 +1229,13 @@ static const char * GGML_OP_SYMBOL[GGML_OP_COUNT] = {
     "sgd(x)",
 
     "glu(x)",
+
+    "prelu(x,b,s)",
+
+    "affine(x,w,b)",
 };
 
-static_assert(GGML_OP_COUNT == 101, "GGML_OP_COUNT != 101");
+static_assert(GGML_OP_COUNT == 103, "GGML_OP_COUNT != 103");
 
 static_assert(GGML_OP_POOL_COUNT == 2, "GGML_OP_POOL_COUNT != 2");
 
@@ -1254,9 +1262,10 @@ static const char * GGML_UNARY_OP_NAME[GGML_UNARY_OP_COUNT] = {
     "CEIL",
     "ROUND",
     "TRUNC",
+    "MISH",
 };
 
-static_assert(GGML_UNARY_OP_COUNT == 22, "GGML_UNARY_OP_COUNT != 22");
+static_assert(GGML_UNARY_OP_COUNT == 23, "GGML_UNARY_OP_COUNT != 23");
 
 static const char * GGML_GLU_OP_NAME[GGML_GLU_OP_COUNT] = {
     "REGLU",
@@ -2784,6 +2793,42 @@ struct ggml_tensor * ggml_leaky_relu(
     return result;
 }
 
+// ggml_prelu
+
+struct ggml_tensor * ggml_prelu(
+        struct ggml_context * ctx,
+        struct ggml_tensor  * a,
+        struct ggml_tensor  * bias,
+        struct ggml_tensor  * slope) {
+    GGML_ASSERT(bias && slope);
+    struct ggml_tensor * result = ggml_dup_tensor(ctx, a);
+
+    result->op     = GGML_OP_PRELU;
+    result->src[0] = a;
+    result->src[1] = bias;
+    result->src[2] = slope;
+
+    return result;
+}
+
+// ggml_affine
+
+struct ggml_tensor * ggml_affine(
+        struct ggml_context * ctx,
+        struct ggml_tensor  * a,
+        struct ggml_tensor  * b,
+        struct ggml_tensor  * c) {
+    GGML_ASSERT(b && c);
+    struct ggml_tensor * result = ggml_dup_tensor(ctx, a);
+
+    result->op     = GGML_OP_AFFINE;
+    result->src[0] = a;
+    result->src[1] = b;
+    result->src[2] = c;
+
+    return result;
+}
+
 // ggml_sigmoid
 
 struct ggml_tensor * ggml_sigmoid(
@@ -2852,6 +2897,20 @@ struct ggml_tensor * ggml_silu_inplace(
         struct ggml_context * ctx,
         struct ggml_tensor  * a) {
     return ggml_unary_inplace(ctx, a, GGML_UNARY_OP_SILU);
+}
+
+// ggml_mish
+
+struct ggml_tensor * ggml_mish(
+        struct ggml_context * ctx,
+        struct ggml_tensor  * a) {
+    return ggml_unary(ctx, a, GGML_UNARY_OP_MISH);
+}
+
+struct ggml_tensor * ggml_mish_inplace(
+        struct ggml_context * ctx,
+        struct ggml_tensor  * a) {
+    return ggml_unary_inplace(ctx, a, GGML_UNARY_OP_MISH);
 }
 
 // ggml_xielu
@@ -7210,6 +7269,17 @@ static void ggml_compute_backward(
                 case GGML_UNARY_OP_SOFTPLUS: {
                     if (src0_needs_grads) {
                         ggml_add_or_set(ctx, cgraph, isrc0, ggml_mul(ctx, grad, ggml_sigmoid(ctx, src0)));
+                    }
+                } break;
+                case GGML_UNARY_OP_MISH: {
+                    if (src0_needs_grads) {
+                        // d/dx [x * tanh(softplus(x))] =
+                        //   tanh(sp) + x * sigmoid(x) * (1 - tanh(sp)^2)
+                        struct ggml_tensor * t = ggml_tanh(ctx, ggml_softplus(ctx, src0));
+                        struct ggml_tensor * dt = ggml_sub(ctx, ggml_fill(ctx, src0, 1.0f), ggml_mul(ctx, t, t));
+                        struct ggml_tensor * deriv = ggml_add(ctx, t,
+                            ggml_mul(ctx, ggml_mul(ctx, src0, ggml_sigmoid(ctx, src0)), dt));
+                        ggml_add_or_set(ctx, cgraph, isrc0, ggml_mul(ctx, grad, deriv));
                     }
                 } break;
                 default: {

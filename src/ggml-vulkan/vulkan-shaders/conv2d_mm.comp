@@ -30,9 +30,18 @@ layout(binding = 1) readonly buffer B {
     B_TYPE src_data[];
 };  // src1 - input:    [W, H, Cin, N] -- channel_first format
 
+#if defined(BIAS_EPILOGUE)
+layout(binding = 2) readonly buffer BIAS {
+    float bias_data[];
+};
+layout(binding = 3) writeonly buffer D {
+    D_TYPE dst_data[];
+};  // dst - result:    [OW, OH, Cout, N]
+#else
 layout(binding = 2) writeonly buffer D {
     D_TYPE dst_data[];
 };  // dst - result:    [OW, OH, Cout, N]
+#endif
 
 layout(push_constant) uniform parameter {
     // I/O channels, batch size
@@ -469,7 +478,11 @@ void main() {
                 uint32_t OW_idx  = NPQ_idx - N_idx * p.OH * p.OW - OH_idx * p.OW;
                 uint32_t dst_idx = OW_idx + OH_idx * p.nb1 + K_idx * p.nb2 + N_idx * p.nb3;
                 if (aligned != 0 || (K_idx < K && NPQ_idx < NPQ)) {
+#if defined(BIAS_EPILOGUE)
+                    dst_data[dst_idx + p.dst_offset] = D_TYPE(regC[T_ly][T_lx] + bias_data[K_idx]);
+#else
                     dst_data[dst_idx + p.dst_offset] = regC[T_ly][T_lx];
+#endif
                 }
             }
         }

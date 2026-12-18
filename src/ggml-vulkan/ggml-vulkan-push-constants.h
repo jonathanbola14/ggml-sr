@@ -265,6 +265,114 @@ struct vk_op_unary_push_constants {
 
 static_assert(sizeof(vk_op_unary_push_constants) <= 128, "sizeof(vk_op_unary_push_constants) must be <= 128");
 
+struct vk_op_prelu_push_constants {
+    uint32_t ne;
+    // src0 (input) dims/strides
+    uint32_t ne00; uint32_t ne01; uint32_t ne02; uint32_t ne03;
+    uint32_t nb00; uint32_t nb01; uint32_t nb02; uint32_t nb03;
+    // bias/slope: channel dim (dim 2) size and stride only
+    uint32_t ne12; uint32_t nb12;
+    uint32_t ne22; uint32_t nb22;
+    // dst dims/strides
+    uint32_t ne30; uint32_t ne31; uint32_t ne32; uint32_t ne33;
+    uint32_t nb30; uint32_t nb31; uint32_t nb32; uint32_t nb33;
+};
+
+static_assert(sizeof(vk_op_prelu_push_constants) <= 128, "sizeof(vk_op_prelu_push_constants) must be <= 128");
+
+static vk_op_prelu_push_constants vk_op_prelu_push_constants_init(const ggml_tensor * src0, const ggml_tensor * bias,
+                                                                  const ggml_tensor * slope, const ggml_tensor * dst) {
+    GGML_ASSERT(ggml_nelements(dst) <= (int64_t)std::numeric_limits<uint32_t>::max());
+
+    vk_op_prelu_push_constants p{};
+    p.ne = (uint32_t)ggml_nelements(dst);
+
+    const size_t src0_tsize = ggml_type_size(src0->type);
+    p.ne00 = (uint32_t)src0->ne[0];
+    p.ne01 = (uint32_t)src0->ne[1];
+    p.ne02 = (uint32_t)src0->ne[2];
+    p.ne03 = (uint32_t)src0->ne[3];
+    p.nb00 = (uint32_t)(src0->nb[0] / src0_tsize);
+    p.nb01 = (uint32_t)(src0->nb[1] / src0_tsize);
+    p.nb02 = (uint32_t)(src0->nb[2] / src0_tsize);
+    p.nb03 = (uint32_t)(src0->nb[3] / src0_tsize);
+
+    p.ne12 = (uint32_t)bias->ne[2];
+    p.nb12 = (uint32_t)(bias->nb[2] / ggml_type_size(bias->type));
+
+    p.ne22 = (uint32_t)slope->ne[2];
+    p.nb22 = (uint32_t)(slope->nb[2] / ggml_type_size(slope->type));
+
+    const size_t dst_tsize = ggml_type_size(dst->type);
+    p.ne30 = (uint32_t)dst->ne[0];
+    p.ne31 = (uint32_t)dst->ne[1];
+    p.ne32 = (uint32_t)dst->ne[2];
+    p.ne33 = (uint32_t)dst->ne[3];
+    p.nb30 = (uint32_t)(dst->nb[0] / dst_tsize);
+    p.nb31 = (uint32_t)(dst->nb[1] / dst_tsize);
+    p.nb32 = (uint32_t)(dst->nb[2] / dst_tsize);
+    p.nb33 = (uint32_t)(dst->nb[3] / dst_tsize);
+
+    return p; // offsets are initialized later in ggml_vk_op
+}
+
+// Affine has its own layout: b/c may broadcast along dim 0 (LayerNorm
+// weights [D,1,1,1]) and/or dim 2 (GroupNorm weights [1,1,C,1]); dims 1
+// and 3 of b/c must be 1 (enforced in supports_op).
+struct vk_op_affine_push_constants {
+    uint32_t ne;
+    uint32_t ne00; uint32_t ne01; uint32_t ne02; uint32_t ne03;
+    uint32_t nb00; uint32_t nb01; uint32_t nb02; uint32_t nb03;
+    uint32_t ne10; uint32_t nb10;
+    uint32_t ne12; uint32_t nb12;
+    uint32_t ne20; uint32_t nb20;
+    uint32_t ne22; uint32_t nb22;
+    uint32_t ne30; uint32_t ne31; uint32_t ne32; uint32_t ne33;
+    uint32_t nb30; uint32_t nb31; uint32_t nb32; uint32_t nb33;
+};
+
+static_assert(sizeof(vk_op_affine_push_constants) <= 128, "sizeof(vk_op_affine_push_constants) must be <= 128");
+
+static vk_op_affine_push_constants vk_op_affine_push_constants_init(const ggml_tensor * src0, const ggml_tensor * b,
+                                                                    const ggml_tensor * c, const ggml_tensor * dst) {
+    GGML_ASSERT(ggml_nelements(dst) <= (int64_t)std::numeric_limits<uint32_t>::max());
+
+    vk_op_affine_push_constants p{};
+    p.ne = (uint32_t)ggml_nelements(dst);
+
+    const size_t src0_tsize = ggml_type_size(src0->type);
+    p.ne00 = (uint32_t)src0->ne[0];
+    p.ne01 = (uint32_t)src0->ne[1];
+    p.ne02 = (uint32_t)src0->ne[2];
+    p.ne03 = (uint32_t)src0->ne[3];
+    p.nb00 = (uint32_t)(src0->nb[0] / src0_tsize);
+    p.nb01 = (uint32_t)(src0->nb[1] / src0_tsize);
+    p.nb02 = (uint32_t)(src0->nb[2] / src0_tsize);
+    p.nb03 = (uint32_t)(src0->nb[3] / src0_tsize);
+
+    p.ne10 = (uint32_t)b->ne[0];
+    p.nb10 = (uint32_t)(b->nb[0] / ggml_type_size(b->type));
+    p.ne12 = (uint32_t)b->ne[2];
+    p.nb12 = (uint32_t)(b->nb[2] / ggml_type_size(b->type));
+
+    p.ne20 = (uint32_t)c->ne[0];
+    p.nb20 = (uint32_t)(c->nb[0] / ggml_type_size(c->type));
+    p.ne22 = (uint32_t)c->ne[2];
+    p.nb22 = (uint32_t)(c->nb[2] / ggml_type_size(c->type));
+
+    const size_t dst_tsize = ggml_type_size(dst->type);
+    p.ne30 = (uint32_t)dst->ne[0];
+    p.ne31 = (uint32_t)dst->ne[1];
+    p.ne32 = (uint32_t)dst->ne[2];
+    p.ne33 = (uint32_t)dst->ne[3];
+    p.nb30 = (uint32_t)(dst->nb[0] / dst_tsize);
+    p.nb31 = (uint32_t)(dst->nb[1] / dst_tsize);
+    p.nb32 = (uint32_t)(dst->nb[2] / dst_tsize);
+    p.nb33 = (uint32_t)(dst->nb[3] / dst_tsize);
+
+    return p; // offsets are initialized later in ggml_vk_op
+}
+
 static vk_op_unary_push_constants vk_op_unary_push_constants_init(const ggml_tensor * src0, const ggml_tensor * dst, int64_t ne = 0) {
     GGML_ASSERT(ne != 0 || (ggml_nelements(src0) == ggml_nelements(dst)));
     ne = ne != 0 ? ne : ggml_nelements(dst);
@@ -812,6 +920,27 @@ struct vk_op_conv2d_dw_push_constants {
     int32_t pad_y;
     int32_t dilation_x;
     int32_t dilation_y;
+};
+
+struct vk_op_conv2d_direct_push_constants {
+    uint32_t IW;
+    uint32_t IH;
+    uint32_t IC;
+    uint32_t N;
+    uint32_t OW;
+    uint32_t OH;
+    uint32_t OC;
+    uint32_t KW;
+    uint32_t KH;
+    int32_t pad;
+    uint32_t in_h;
+    uint32_t in_c;
+    uint32_t in_n;
+    uint32_t w_kh;
+    uint32_t w_ic;
+    uint32_t w_oc;
+    uint32_t out_c;
+    uint32_t out_n;
 };
 
 struct vk_op_upscale_push_constants {

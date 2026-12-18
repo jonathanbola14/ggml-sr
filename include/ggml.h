@@ -601,6 +601,10 @@ extern "C" {
 
         GGML_OP_GLU,
 
+        GGML_OP_PRELU,
+
+        GGML_OP_AFFINE,
+
         GGML_OP_COUNT,
     };
 
@@ -627,6 +631,7 @@ extern "C" {
         GGML_UNARY_OP_CEIL,
         GGML_UNARY_OP_ROUND,
         GGML_UNARY_OP_TRUNC,
+        GGML_UNARY_OP_MISH,
 
         GGML_UNARY_OP_COUNT,
     };
@@ -1166,6 +1171,25 @@ extern "C" {
             struct ggml_context * ctx,
             struct ggml_tensor  * a, float negative_slope, bool inplace);
 
+    // dst = prelu(a + bias, slope) with per-channel bias/slope broadcast
+    // along dimension 2 of a (bias/slope shape [1, 1, C, 1] for the
+    // [W, H, C, N] layout used by upscaler-lib).
+    GGML_API struct ggml_tensor * ggml_prelu(
+            struct ggml_context * ctx,
+            struct ggml_tensor  * a,
+            struct ggml_tensor  * bias,
+            struct ggml_tensor  * slope);
+
+    // dst = a * b + c with b/c broadcast along dimensions 0 and/or 2 of a
+    // (e.g. GroupNorm affine [1, 1, C, 1] or LayerNorm affine [D, 1, 1, 1]
+    // for the [W, H, C, N] layout used by upscaler-lib). b/c dims 1 and 3
+    // must be 1 on the Vulkan backend.
+    GGML_API struct ggml_tensor * ggml_affine(
+            struct ggml_context * ctx,
+            struct ggml_tensor  * a,
+            struct ggml_tensor  * b,
+            struct ggml_tensor  * c);
+
     GGML_API struct ggml_tensor * ggml_relu_inplace(
             struct ggml_context * ctx,
             struct ggml_tensor  * a);
@@ -1209,6 +1233,14 @@ extern "C" {
             struct ggml_tensor  * a);
 
     GGML_API struct ggml_tensor * ggml_silu_inplace(
+            struct ggml_context * ctx,
+            struct ggml_tensor  * a);
+
+    GGML_API struct ggml_tensor * ggml_mish(
+            struct ggml_context * ctx,
+            struct ggml_tensor  * a);
+
+    GGML_API struct ggml_tensor * ggml_mish_inplace(
             struct ggml_context * ctx,
             struct ggml_tensor  * a);
 

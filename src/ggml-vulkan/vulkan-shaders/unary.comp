@@ -119,6 +119,10 @@ float op_softplus(float x) {
     return (x > 20.0f) ? x : log(1.0f + exp(x));
 }
 
+float op_mish(float x) {
+    return x * tanh(op_softplus(x));
+}
+
 float op_gelu_erf(float a) {
     // based on Abramowitz and Stegun formula 7.1.26 or similar Hastings' approximation
     const float p_erf  = 0.3275911f;
